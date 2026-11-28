@@ -178,11 +178,19 @@ export function createGames({apiRequest,onOpen}) {
   }
   async function refresh() {
     if (!user || document.hidden) return;
+    const ending = data?.game?.status === 'live' && Date.now() >= Date.parse(data.game.endsAt) ? data.game.id : null;
+    if (ending) {
+      widget.textContent = 'Finalizing results…';
+      view.textContent = 'Finalizing results…';
+      viewKey = undefined;
+    }
     if (pending) { needsRefresh = true; return pending; }
     const epoch = session;
     pending = (async()=>{
       try {
-        const fresh = await apiRequest('arcadeState',undefined,user.id);
+        let fresh = await apiRequest('arcadeState',undefined,user.id,ending);
+        if (epoch !== session) return;
+        if (ending && fresh.game?.id !== ending) fresh = await apiRequest('arcadeState',undefined,user.id);
         if (epoch !== session) return;
         data = fresh; loadError = ''; celebrate(fresh);
         if (!document.hidden) updates.sync(fresh.realtime);
@@ -193,6 +201,7 @@ export function createGames({apiRequest,onOpen}) {
         if (epoch === session) {
           pending = null; draw();
           if (needsRefresh) { needsRefresh=false; queueMicrotask(refresh); }
+          else if (ending && data?.game?.status === 'finished') timer=setTimeout(refresh,3000);
           else scheduleRefresh();
         }
       }
@@ -246,7 +255,7 @@ export function createGames({apiRequest,onOpen}) {
     const epoch=session;moving=true;button.disabled=true;
     try{await apiRequest('arcadeMove',{id:data.game.id,revision:data.revision,choice:button.dataset.arcMove},user.id);}
     catch(e){if(epoch===session){const notice=$('.game-scheduled');notice.hidden=false;notice.textContent=e.message;}}
-    finally {if(epoch===session){moving=false;button.disabled=false;await refresh();}}
+    finally {if(epoch===session){moving=false;button.disabled=false;updates.invalidate();}}
   });
   document.addEventListener('visibilitychange',()=> {
     clearTimeout(timer);
@@ -277,5 +286,5 @@ export function createGames({apiRequest,onOpen}) {
     if (sameTeam) { controls.replaceChildren(); viewKey = undefined; }
     draw(); refresh();
   }
-  return {openSession,closeSession,refresh};
+  return {openSession,closeSession,refresh,scoreChanged:updates.invalidate};
 }

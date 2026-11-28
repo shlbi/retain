@@ -13,7 +13,7 @@ const config = {
   url:'wss://example.supabase.co/realtime/v1/websocket',publishableKey:'sb_publishable_browser_key',
   topic:'bingo-12345678-abcd-4000-8000-123456789abc'
 };
-const wait = () => new Promise(resolve=>setTimeout(resolve,425));
+const wait = () => new Promise(resolve=>setTimeout(resolve,1125));
 test('game updates refetch authenticated totals after join and coalesce only board notifications', async () => {
   let reads=0; Socket.created=[];
   const updates=createGameUpdates(()=>{reads++;},Socket);

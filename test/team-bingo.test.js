@@ -135,12 +135,14 @@ test('realtime uses empty invalidations and abandons the old topic when a player
   assert.equal((await status('jane')).channel,channel);
   const game=await launch('sue',{...board,title:'Live push test'});
   assert.equal(game.channel,channel);
+  const signalTick=async()=> (await db.query("select signal_second from workspace_private.bingo_games where id=$1",[game.game.id])).rows[0].signal_second;
+  const firstTick=await signalTick();
   const token=randomUUID();
   await tally('saif',sale,token);
   await tally('saif',sale,token);
   const delivered=async()=> (await db.query('select * from realtime.test_delivery')).rows;
   const expected={payload:{},event:'refresh',topic:channel,private:false};
-  assert.deepEqual(await delivered(),[expected,expected]);
+  assert.deepEqual(await delivered(),firstTick === await signalTick() ? [expected] : [expected,expected]);
   await db.query('update workspace_private.users set supervisor_id=$1 where id=$2',[team.lee,team.jane]);
   const nextChannel=(await status('sue')).channel;
   assert.notEqual(nextChannel,channel);
@@ -200,4 +202,42 @@ test('The Belt counts only calls inside each duel and starts a fresh quota for t
   d=(await snapshot()).world.duel;
   assert.equal(d.scores[next.id].calls,1);assert.equal(d.scores[next.id].points,3);
   assert.equal(d.scores[champ.id],undefined);
+});
+
+test('the final frame is shared across roles, scoped to the team and stable after the cutoff',async()=>{
+  async function person(name,role,leader=null) {
+    const result=await db.query('insert into workspace_private.users(username,username_key,password_hash,role,supervisor_id) values($1,$1,$2,$3,$4) returning id',[name,'fixture',role,leader]);
+    return result.rows[0].id;
+  }
+  const host=await person('hostfrm','supervisor');
+  const a=await person('framea','agent',host), b=await person('frameb','agent',host);
+  const outsider=await person('outsfrm','agent');
+  const insert=await db.query("insert into workspace_private.bingo_games(supervisor_id,title,incentive,starts_at,ends_at,pattern,squares) values($1,'Round','',now()-interval '2 minutes',now()+interval '1 hour','line',$2) returning id",[host,JSON.stringify(board.squares)]);
+  const game=insert.rows[0].id;
+  await rpc('workspace_tally',a,dayKey(),sale,randomUUID());
+  await db.query("update workspace_private.bingo_games set ends_at=now()-interval '1 second' where id=$1",[game]);
+  const final=await rpc('workspace_team_frame',host,game);
+  assert.equal(final.game.status,'finished');
+  assert.equal(final.members.find(m=>m.username==='framea').stats.calls,1);
+  const mine=await rpc('workspace_team_frame',a,game);
+  assert.equal(mine.frameId,final.frameId);
+  assert.deepEqual(mine.members,[]); assert.equal(mine.me.username,'framea');
+  assert.equal((await rpc('workspace_team_frame',b,game)).frameId,final.frameId);
+  assert.equal((await rpc('workspace_team_frame',outsider,game)).game,null);
+  await rpc('workspace_tally',a,dayKey(),sale,randomUUID());
+  assert.deepEqual(await rpc('workspace_team_frame',a,game),mine);
+  await db.query("update workspace_private.users set supervisor_id=null where id=$1",[a]);
+  assert.equal((await rpc('workspace_team_frame',a,game)).game,null);
+});
+
+test('the session-bound write checks identity, expires tokens, and counts retries once',async()=>{
+  const {rows:[{id}]}=await db.query("insert into workspace_private.users(username,username_key,password_hash) values('newtally','newtally','fixture') returning id");
+  const hash='a'.repeat(64),expired='b'.repeat(64),key=randomUUID();
+  await db.query("insert into workspace_private.sessions(token_hash,user_id,created_at,expires_at) values($1,$2,now(),now()+interval '1 hour'),($3,$2,now()-interval '2 hours',now()-interval '1 hour')",[hash,id,expired]);
+  for(const [token,actor] of [[expired,id],[hash,team.lee]]) assert.equal(await rpc('workspace_session_tally',token,actor,dayKey(),sale,key),null);
+  const saved=await rpc('workspace_session_tally',hash,id,dayKey(),sale,key);
+  assert.equal(saved.calls,1);assert.deepEqual(await rpc('workspace_session_tally',hash,id,dayKey(),sale,key),saved);
+  await rpc('workspace_record_batch','2030-01-01',7,1,70);
+  const {rows:[counters]}=await db.query("select requests::int,errors::int,total_ms::int from workspace_private.request_days where day='2030-01-01'");
+  assert.deepEqual(counters,{requests:7,errors:1,total_ms:70});
 });

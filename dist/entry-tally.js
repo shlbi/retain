@@ -196,13 +196,14 @@ export function createTallyEntry({submit, onClose, icon = () => ''}) {
       firstService();
       return;
     }
+    const retry = Boolean(submission);
     if (!submission) submission = {draft: structuredClone(callFromEntry(draft)), token: crypto.randomUUID(), day: dayKey()};
     const request = submission;
     message();
     writing = true;
     lockControls();
     try {
-      await submit(request.draft, request.token, request.day);
+      await submit(request.draft, request.token, request.day, retry);
     } catch (error) {
       if (submission !== request) return;
       writing = false;

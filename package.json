@@ -7,10 +7,13 @@
   },
   "scripts": {
     "dev": "node scripts/dev-server.mjs",
-    "build": "node scripts/check-build.mjs && node scripts/resolve-test-locks.mjs",
+    "build": "node scripts/check-build.mjs && if [ \"$GITHUB_ACTIONS\" = true ]; then npm ci --prefix scripts/burst && node scripts/burst/run.mjs 40 live --check-cutoff && node scripts/burst/run.mjs 10000 && node scripts/burst/run.mjs 10000 live; fi",
     "test": "node --test test/*.test.js"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.15"
+  },
+  "dependencies": {
+    "@vercel/functions": "3.12.0"
   }
 }

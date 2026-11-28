@@ -32,7 +32,7 @@ function fakeDatabase({user=USER_A,fail,allowed=true}={}) {
     if(name==='auth_session')return user;
     if(name==='workspace_tally_state')return {version:4,days:[{day,...delta}],goals:{...DEFAULT_GOALS}};
     if(name==='workspace_edit_day')return args.p_replacement;
-    if(name==='workspace_tally')return {day:args.p_day,...args.p_delta};
+    if(name==='workspace_session_tally')return user && user.id===args.p_expected_user ? {day:args.p_day,...args.p_delta} : null;
     if(name==='workspace_goal')return args.p_value;
     if(name==='auth_request_signup')return {status:'pending'};
     return null;
@@ -56,8 +56,8 @@ test('state and mutation ownership always come from the session, and stale tabs 
   }
   const okay=await request(handler,{body:tally,cookie,expected:USER_B.id});
   assert.equal(okay.status,200);
-  const write=db.calls.find(call=>call.name==='workspace_tally');
-  assert.equal(write.args.p_user_id,USER_B.id);assert.equal(write.args.p_request_id,requestId);
+  const write=db.calls.find(call=>call.name==='workspace_session_tally' && call.args.p_expected_user===USER_B.id);
+  assert.equal(write.args.p_expected_user,USER_B.id);assert.equal(write.args.p_request_id,requestId);
   const spoof=await request(handler,{body:{action:'goal',key:'sales',value:25,userId:USER_A.id},cookie,expected:USER_B.id});
   assert.equal(spoof.status,400);
 });
@@ -270,21 +270,21 @@ test('state returns validated goals and logout revokes the token digest',async()
 test('only daily counters and canonical grouped tags reach the aggregate RPC',async()=>{
   const db=fakeDatabase(),handler=createHandler({env:ENV,database:db}),cookie=session();
   assert.deepEqual((await request(handler,{body:tally,cookie})).body,{day,...delta});
-  assert.deepEqual(db.calls.find(call=>call.name==='workspace_tally'),{name:'workspace_tally',args:{p_user_id:USER_A.id,p_day:day,p_delta:delta,p_request_id:requestId}});
+  assert.deepEqual(db.calls.find(call=>call.name==='workspace_session_tally'),{name:'workspace_session_tally',args:{p_token_hash:tokenHash(cookie.split('=')[1]),p_expected_user:USER_A.id,p_day:day,p_delta:delta,p_request_id:requestId}});
   for (const body of [
     {action:'save',call:{account:'1234'}}, {action:'restore',call:{}}, {action:'remove'}, {action:'import',backup:{}},
     {...tally,notes:'free text'}, {...tally,day:'2026-11-99'}, {...tally,requestId:'customer-id'},
     {...tally,delta:{...delta,time:'14:30'}},
     {...tally,delta:{...delta,groups:[{...delta.groups[0],ucid:'linked'}]}}
   ]) assert.equal((await request(handler,{body,cookie})).status,400);
-  assert.equal(db.calls.filter(call=>call.name==='workspace_tally').length,1);
+  assert.equal(db.calls.filter(call=>call.name==='workspace_session_tally').length,1);
 });
 
 test('the API cannot disclose unexpected columns returned by a database',async()=>{
   const db=fakeDatabase(),rpc=db.rpc.bind(db);
   db.rpc=async(name,args)=>name==='workspace_tally_state'
     ? {version:4,days:[],goals:DEFAULT_GOALS,calls:[{account:'123456'}]}
-    : name==='workspace_tally' ? {day,...delta,account:'123456'} : rpc(name,args);
+    : name==='workspace_session_tally' ? {day,...delta,account:'123456'} : rpc(name,args);
   const handler=createHandler({env:ENV,database:db}),cookie=session();
   for(const options of [{body:tally},{method:'GET',url:'/api/workspace?action=state'}]){
     const response=await request(handler,{...options,cookie});
@@ -362,7 +362,7 @@ test('team and games actions bind access to the signed-in actor',async()=>{
   const goals={sales:25};
   await request(handler,{cookie,body:{action:'teamGoals',agentIds:[USER_B.id],goals}});
   assert.deepEqual(db.calls.find(c=>c.name==='workspace_team_goals').args,{p_user_id:USER_A.id,p_agent_ids:[USER_B.id],p_goals:goals});
-  assert.ok(db.calls.some(c=>c.name==='workspace_record_request'));
+  assert.ok(db.calls.some(c=>c.name==='workspace_record_batch'));
 });
 
 test('the team report takes its supervisor from the session and has no writable or selectable target',async()=>{

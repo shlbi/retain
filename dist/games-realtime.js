@@ -32,7 +32,7 @@ export function createGameUpdates(refresh, Socket = globalThis.WebSocket) {
   // Coalesce simultaneous updates from a busy team before reloading the current standings.
   function invalidate() {
     if (refetch) return;
-    refetch = setTimeout(() => { refetch = null; refresh(); }, 350);
+    refetch = setTimeout(() => { refetch = null; refresh(); }, 1000);
   }
   function sync(config) {
     const target = connectionDetails(config);
@@ -85,5 +85,5 @@ export function createGameUpdates(refresh, Socket = globalThis.WebSocket) {
     };
     ws.onclose = ws.onerror = fail;
   }
-  return {sync,close,connected:() => joined};
+  return {sync,close,invalidate,connected:() => joined};
 }

@@ -28,6 +28,16 @@ This app uses Supabase Postgres with its own username/password authentication. S
 
 Apply both the **line_balances** and **game_library** migrations for the illustrated game catalog and line-based reporting. Verify that Admin → Games lists 19 games. Enable one for a test supervisor, open Games → Game library as that supervisor, and confirm that an agent can see the scheduled board. Check a 3-to-2 mobile entry on the agent and team dashboards.
 
+Apply **save_performance** and **team_board_frames** before releasing the matching API. This query checks the new objects without reading staff records.
+
+```sql
+select
+  to_regprocedure('public.workspace_session_tally(text,uuid,date,jsonb,uuid)') is not null as session_tally,
+  to_regprocedure('public.workspace_record_batch(date,bigint,bigint,bigint)') is not null as batch_metrics,
+  to_regprocedure('public.workspace_team_frame(uuid,uuid)') is not null as game_frame,
+  to_regclass('workspace_private.team_board_frames') is not null as frame_storage;
+```
+
 ## 2. Set Vercel server environment variables
 
 In the Vercel project's Environment Variables settings, add:

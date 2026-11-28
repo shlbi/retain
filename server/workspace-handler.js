@@ -1,3 +1,4 @@
+import { createRequestMetrics } from './request-metrics.js';
 import { correctionChanges } from '../dist/call-correction.js';
 import { DEFAULT_GOALS } from '../dist/model.js';
 import { StorageError } from '../dist/validation.js';
@@ -18,7 +19,7 @@ const ACTION_FIELDS = { arcadeAccess:['supervisorId','kind','enabled'], arcadeLa
   adminDeleteAccount:['accountId','expectedUsername','expectedRole','expectedSupervisorId','expectedTeamId','expectedTeamName','expectedMemberIds'],
   requestPasswordChange:['username'],completePasswordChange:['username','code','password'],adminReviewPasswordChange:['requestId','decision'],
   agentState:['agentId'],teamGoals:['agentIds','goals'],gameSchedule:['title','incentive','startsAt','endsAt','pattern','squares']};
-const READ_ACTIONS = {gameLibrary:'workspace_game_library',arcadeState:'workspace_arcade_snapshot',
+const READ_ACTIONS = {gameLibrary:'workspace_game_library',arcadeState:'workspace_team_frame',
   state:'workspace_tally_state', teamContext:'workspace_team_context', teamReport:'workspace_team_report',
   adminStats:'workspace_admin_stats', adminPerformance:'workspace_admin_performance',
   adminAccounts:'workspace_admin_accounts', gameState:'workspace_game_state'
@@ -203,7 +204,8 @@ function safeResult(value, validate) {
 }
 
 /** Dependency injection makes authorization and HTTP behavior testable without real credentials. */
-export function createHandler({env = process.env, database, fetchImpl = globalThis.fetch, clock = Date.now} = {}) {
+export function createHandler({env = process.env, database, fetchImpl = globalThis.fetch, clock = Date.now, defer} = {}) {
+  const record = createRequestMetrics();
   return async function handler(req,res) {
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -212,17 +214,12 @@ export function createHandler({env = process.env, database, fetchImpl = globalTh
     res.setHeader('Vary','Cookie, X-Workspace-User');
     let metricsDatabase;
     const started = performance.now();
-    // Count authenticated workspace requests only. The monitoring write has its own
-    // short timeout and cannot turn a committed save into a failed response.
     const send = async (status,value) => {
-      if (metricsDatabase) {
-        const elapsed = Math.round(performance.now() - started);
-        try {
-          await metricsDatabase.rpc('workspace_record_request',{p_failed:status >= 500,p_elapsed_ms:elapsed},1000);
-        } catch { /* Telemetry may be unavailable during a database outage. */ }
-      }
+      const done = metricsDatabase && record(metricsDatabase, status, Math.round(performance.now()-started));
+      if (done && defer) defer(done);
       res.statusCode = status;
       res.end(JSON.stringify(value));
+      if (done && !defer) await done;
     };
     try {
       if (!['GET','POST'].includes(req.method)) { res.setHeader('Allow','GET, POST'); throw new ApiError(405,'METHOD','Use GET or POST for this endpoint.'); }
@@ -275,20 +272,48 @@ export function createHandler({env = process.env, database, fetchImpl = globalTh
         res.setHeader('Set-Cookie',sessionCookie('',{secure:secureRequest(req,env),clear:true}));
         return send(200,{ok:true});
       }
+      if (body?.action === 'tally') {
+        const token = sessionToken(header(req,'cookie'));
+        const expected = header(req,'x-workspace-user');
+        if (!token || !isUuid(expected)) throw new ApiError(401,'AUTH','Your session changed. Sign in again.');
+        const {day,delta,requestId} = validateTallyUpdate(body.day,body.delta,body.requestId);
+        metricsDatabase = db;
+        const stored = await db.rpc('workspace_session_tally',{
+          p_token_hash:tokenHash(token), p_expected_user:expected, p_day:day, p_delta:delta, p_request_id:requestId
+        });
+        if (stored === null) {
+          metricsDatabase = null;
+          throw new ApiError(401,'AUTH','Your session changed. Sign in again.');
+        }
+        const result = safeResult(stored,validateDayTotals);
+        if (result.day !== day) throw new ApiError(503,'STORAGE','Could not confirm the saved day.');
+        return send(200,result);
+      }
       const user = await currentUser(db,req);
-      let action;
+      let action, finishedGame;
       if (req.method === 'GET') {
         const params = new URL(req.url || '/api/workspace','http://localhost').searchParams;
         action = params.get('action');
         if (!action) return send(200,{user});
         if (!Object.hasOwn(READ_ACTIONS,action)) throw VALIDATION('Choose a supported action.');
+        if (action === 'arcadeState' && params.has('finishedGame')) {
+          finishedGame = params.get('finishedGame');
+          if (!isUuid(finishedGame)) throw VALIDATION('Choose a valid finished game.');
+        }
         if (action === 'teamReport' && params.size !== 1) throw VALIDATION('The team report takes no additional parameters.');
       }
       if (!user) throw new ApiError(401,'AUTH','Sign in to open your saved records.');
       if (header(req,'x-workspace-user') !== user.id) throw new ApiError(401,'AUTH','Your session changed. Sign in again.');
       metricsDatabase = db;
       if (req.method === 'GET') {
-        const data = await db.rpc(READ_ACTIONS[action],{p_user_id:user.id});
+        let data;
+        try {
+          data = await db.rpc(READ_ACTIONS[action],{p_user_id:user.id,...(finishedGame ? {p_game_id:finishedGame} : {})});
+        } catch (error) {
+          // The previous authorized board remains available while PostgREST reloads its catalog.
+          if (action !== 'arcadeState' || error.code !== 'FRAME_UNAVAILABLE') throw error;
+          data = await db.rpc('workspace_arcade_snapshot',{p_user_id:user.id});
+        }
         if (action === 'arcadeState') return send(200,gameConnection(projectGame(data,user.id),env));
         if (action === 'gameState') return send(200,gameConnection(data,env));
         if (action === 'adminAccounts') return send(200,accountDirectory(data));
@@ -401,14 +426,6 @@ export function createHandler({env = process.env, database, fetchImpl = globalTh
             p_user_id:user.id,p_account_id:accountId,p_role:role,p_supervisor_id:supervisorId,
             p_expected_role:expectedRole,p_expected_supervisor_id:expectedSupervisorId
           });
-          break;
-        }
-        case 'tally': {
-          const {day, delta, requestId} = validateTallyUpdate(body.day,body.delta,body.requestId);
-          result = safeResult(await db.rpc('workspace_tally',{
-            p_user_id:user.id,p_day:day,p_delta:delta,p_request_id:requestId
-          }),validateDayTotals);
-          if (result.day !== day) throw new ApiError(503,'STORAGE','Could not confirm the saved day.');
           break;
         }
         case 'correctCall': {

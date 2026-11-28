@@ -3,7 +3,7 @@ import { validateDayTotals, validateTallyState, validateTallyUpdate } from './ta
 export { validDay } from './validation.js';
 
 /** Call only our same-origin server. Authentication lives in an HttpOnly cookie. */
-export async function apiRequest(action, data, userId) {
+export async function apiRequest(action, data, userId, finishedGame) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   const headers = { Accept:'application/json' };
@@ -13,7 +13,7 @@ export async function apiRequest(action, data, userId) {
     : 'Could not confirm the change. Check your connection and try again.';
   if (method === 'POST') headers['Content-Type'] = 'application/json';
   try {
-    const response = await fetch('/api/workspace' + (method === 'GET' && action ? '?action='+encodeURIComponent(action) : ''), {
+    const response = await fetch('/api/workspace' + (method === 'GET' && action ? '?action='+encodeURIComponent(action)+(action === 'arcadeState' && finishedGame ? '&finishedGame='+encodeURIComponent(finishedGame) : '') : ''), {
       method, headers, credentials:'same-origin', cache:'no-store', signal:controller.signal,
       ...(method === 'POST' ? {body:JSON.stringify({action,...data})} : {})
     });

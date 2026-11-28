@@ -83,6 +83,16 @@ The game library uses the existing team schedule, game scores and empty Realtime
 
 All new tables have row-level security and no direct client grants. Only the server role can execute the public game routines. Secrets and unrevealed moves stay in the server-side snapshot. The client sends a choice from the current board. Confirmed tallies advance live rounds once per retry token. Historical corrections update reports independently. Removing supervisor access leaves already scheduled team rounds playable.
 
+## Confirmed saves and shared standings
+
+| Object | Purpose |
+| --- | --- |
+| `workspace_session_tally` | Validates the session digest, expiry, expected actor and role, then merges the day, receipt and eligible score transactionally. |
+| `workspace_record_batch` | Adds technical measurements from one warm instance to the Eastern-date counter. |
+| `bingo_games.signal_second`, `signal_topic` | Bound empty refresh signals by game, topic and server second. |
+| `team_board_frames` | One private frame per game. Team and game foreign keys cascade on deletion. Roster changes purge the affected team's frames. |
+| `workspace_team_frame` | Reads or builds the shared frame, waits for eligible writes at the deadline and supports retrieving an outgoing round by ID. The Vercel handler projects private and public fields separately for each viewer. |
+
 ## Legacy and migration history
 
 The production inventory found neither `workspace_private.calls` nor `workspace_private.call_versions`. Historic migrations and the [grouped cleanup script](../scripts/retain-grouped-cleanup.sql) mention them because older installations used individual call records. Those files describe prior database versions. Backups and earlier exports have separate lifecycles.
