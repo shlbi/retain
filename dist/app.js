@@ -1,6 +1,6 @@
 import { openCallEditor } from './call-editor.js';
 import { METRICS, DEFAULT_GOALS, dayKey } from './model.js';
-import { tallyForCall, metricsForDay } from './tally.js';
+import { tallyForCall, metricsForDay, previewTally } from './tally.js';
 import { createTallyEntry } from './entry-tally.js';
 import { groupedRows, groupedTable, groupedCsv } from './tally-history.js';
 import { openStore, apiRequest, validDay } from './storage.js';
@@ -128,23 +128,34 @@ async function writeToStore(operation) {
   }
 }
 
-async function submitTally(draft, token, day) {
+async function submitTally(draft, token, day, retry) {
   const delta = tallyForCall(draft);
-  const updated = await writeToStore(source => source.tally(day, delta, token));
-  state.days = [...state.days.filter(item => item.day !== updated.day), updated];
-  selectedDay = updated.day;
-  renderDashboard();
-  games.refresh();
-  showToast('Daily tally saved');
+  const epoch = sessionEpoch;
+  try {
+    const updated = await writeToStore(source => {
+      $('storage-status').textContent = 'Saving…';
+      // An uncertain submission may already be reflected in a fresh cloud read.
+      if (!retry && selectedDay === day) renderDashboard(previewTally(currentDay(), day, delta));
+      return source.tally(day, delta, token);
+    });
+    state.days = [...state.days.filter(item => item.day !== updated.day), updated];
+    selectedDay = updated.day;
+    games.scoreChanged();
+    showToast('Daily tally saved');
+  } catch (error) {
+    if (epoch === sessionEpoch) $('storage-status').textContent = 'Save unconfirmed';
+    throw error;
+  } finally {
+    if (epoch === sessionEpoch) renderDashboard();
+  }
 }
 
-/** Render today's dashboard and rates from committed records only. */
 function reportMetrics(day,goals) {
   const rows = metricsForDay(day,goals);
   return METRICS.map(metric => ({...rows.find(row => row.key === metric.key),label:metric.label}));
 }
-function renderDashboard(){
-  const day = currentDay(), metrics = reportMetrics(day, state.goals);
+function renderDashboard(day = currentDay()){
+  const metrics = reportMetrics(day, state.goals);
   const stats = [['calls',day?.calls,'Calls logged'],['leaf',day?.savedCalls,'Calls saved'],['mobile',day?.mobileOrders,'Mobile orders'],['sparkles',day?.mobileLines,'Mobiles sold']];
   $('summary-strip').innerHTML=stats.map(([name,n,label])=>`<div class="summary-item"><span class="summary-icon">${icon(name)}</span><div class="summary-content"><strong>${n ?? 0}</strong><span>${label}</span></div></div>`).join('');
   const circumference=2*Math.PI*56;

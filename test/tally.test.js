@@ -45,3 +45,13 @@ test('metrics can be reconstructed after refresh including wash additions, bundl
   assert.equal(metrics.sales.rate,450);
   assert.deepEqual(metricsForDay(undefined),calculateMetrics([]));
 });
+
+test('a pending tally previews counters without modifying confirmed day totals',async()=>{
+  const {previewTally,tallyForCall}=await import('../dist/tally.js');
+  const day='2026-11-28', delta=tallyForCall({before:['internet'],kept:['internet'],mobileOrders:[2]});
+  const original=previewTally(null,day,delta), saved=structuredClone(original);
+  const preview=previewTally(original,day,delta);
+  assert.equal(preview.calls,2);assert.equal(preview.mobileLines,4);
+  assert.equal(preview.groups[0].count,2);
+  assert.deepEqual(original,saved);
+});

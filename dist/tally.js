@@ -51,3 +51,10 @@ export function groupsFromDays(days) {
 export function metricsForDay(day, goals) {
   return metricsFromGroups(day?.groups ?? [], day ?? zeroTotals, goals);
 }
+
+// Project the pending entry without changing the confirmed history.
+export function previewTally(summary, day, delta) {
+  const totals = {day, groups: groupsFromDays([summary ?? {groups: []}, delta])};
+  for (const key of Object.keys(zeroTotals)) totals[key] = (summary?.[key] ?? 0) + delta[key];
+  return totals;
+}

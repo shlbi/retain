@@ -1,0 +1,8 @@
+{
+  "name": "retain-burst",
+  "private": true,
+  "dependencies": {
+    "embedded-postgres": "17.12.0-beta.19",
+    "pg": "8.23.1"
+  }
+}

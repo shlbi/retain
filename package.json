@@ -12,5 +12,8 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.15"
+  },
+  "dependencies": {
+    "@vercel/functions": "3.12.0"
   }
 }

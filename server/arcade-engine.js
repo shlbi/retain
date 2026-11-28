@@ -607,6 +607,31 @@ import { modes } from '../dist/arcade-catalog.js';
 function context(raw) {
   return { ...raw, config: { ...defaultConfig(raw.kind), ...raw.rules }, firstMode: modes[raw.kind][0] };
 }
+// Each viewer's private scene is projected separately from the shared ranking.
+const ranksByFrame = new Map();
+function standingsForFrame(s) {
+  if (s.frameId && ranksByFrame.has(s.frameId)) return ranksByFrame.get(s.frameId);
+  const summaries = s.players
+    .map((p) => {
+      const v = turn(s, p);
+      return { id: p.id, username: p.username, points: v.points, won: v.won };
+    })
+    .sort(
+      (a, b) => Number(b.won) - Number(a.won) || b.points - a.points || a.username.localeCompare(b.username),
+    );
+  let rank = 0;
+  const entries = summaries.map((p, i) => {
+    if (!i || summaries[i - 1].points !== p.points || summaries[i - 1].won !== p.won) rank = i + 1;
+    return { username: p.username, points: p.points, won: p.won, rank };
+  });
+  const result = {summaries, entries};
+  if (s.frameId) {
+    if (ranksByFrame.size >= 128) ranksByFrame.delete(ranksByFrame.keys().next().value);
+    ranksByFrame.set(s.frameId,result);
+  }
+  return result;
+}
+
 export function projectGame(raw, actor) {
   if (!raw?.game)
     return {
@@ -624,6 +649,7 @@ export function projectGame(raw, actor) {
       hasLibrary: !!raw.hasLibrary,
       game: { ...game, kind },
       channel,
+      frameId: raw.frameId,
       me: raw.me,
       leaders: raw.leaders,
       members: raw.members,
@@ -631,25 +657,14 @@ export function projectGame(raw, actor) {
     };
   const s = context(raw),
     player = s.players.find((p) => p.id === actor);
-  const summaries = s.players
-    .map((p) => {
-      const v = turn(s, p);
-      return { id: p.id, username: p.username, points: v.points, won: v.won };
-    })
-    .sort(
-      (a, b) => Number(b.won) - Number(a.won) || b.points - a.points || a.username.localeCompare(b.username),
-    );
-  let rank = 0;
-  const entries = summaries.map((p, i) => {
-    if (!i || summaries[i - 1].points !== p.points || summaries[i - 1].won !== p.won) rank = i + 1;
-    return { username: p.username, points: p.points, won: p.won, rank };
-  });
+  const {summaries, entries} = standingsForFrame(s);
   const { moves, ...scene } = turn(s, player);
   const winners = entries.filter((p) => p.won).map((p) => p.username);
   return {
     hasLibrary: !!raw.hasLibrary,
     game: { ...game, kind, rules: s.config },
     channel,
+    frameId: s.frameId,
     revision: s.revision,
     scene,
     winners,
