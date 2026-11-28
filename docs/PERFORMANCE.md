@@ -33,6 +33,10 @@ node scripts/burst/run.mjs 40 live --check-cutoff
 
 Each invocation creates its own temporary database, random credentials and loopback listener. JSON reports elapsed milliseconds from burst release, receipt and score counts, signal count and observer timings. The cutoff check holds a transaction across the deadline, starts finalization on a second connection, commits the eligible score, then submits a late tally. The final frame must include the first score and exclude the second.
 
+## Independent CI check
+
+The same driver ran on a GitHub-hosted Linux runner with native PostgreSQL and Node 22. In one run, the last confirmation took 5.147 s without games and 8.756 s with 500 games. With games, the 95th percentile was 8.362 s and the observed teammate saw the score at 8.759 s from burst start. Both runs had exact totals after all retries. The separate two-connection cutoff check passed. Hardware and scheduling affect absolute latency. [CI run and logs](https://github.com/shlbi/retain/actions/runs/46185484024)
+
 ## Earlier polling workload
 
 The earlier baseline simulated 10,000 open workspaces over three 30-second cycles. Its 91,100 requests completed in 91.2 seconds with 96 HTTP requests in flight and a single PGlite database connection. For its 1,100 tally requests the p95 was 113.4 ms after dispatch and 1.329 s including the driver's queue. That experiment had no live games. Its total runtime is the length of a mixed workload, not a per-agent wait.
