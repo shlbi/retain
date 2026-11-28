@@ -115,9 +115,9 @@ Supervisors open **Games → Game library**. Each game page has round setup (loc
 
 ### Bingo
 
-Open **Games** to see the current board. A supervisor sets the incentive, start and end in local time, and a metric and target for each of nine squares. Choose a line (horizontal, vertical or diagonal) or blackout (all nine). A team can schedule multiple games with nonoverlapping time windows. The first confirmed submission of a tally scores once when its Eastern report date matches today and the server receives it during the game. Historical corrections update reporting independently because grouped history does not identify the time of each call. A wash contributes calls and any eligible additions or sales under the existing scoring rules.
+Open **Games** to see the current board. A supervisor sets the incentive, start and end in local time, and a metric and target for each of nine squares. Choose a line (horizontal, vertical or diagonal) or blackout (all nine). A team can schedule multiple games with nonoverlapping time windows. The first confirmed submission of a tally scores once when its Eastern report date matches today and the database admits the score before the round closes. Historical corrections update reporting independently because grouped history does not identify the time of each call. A wash contributes calls and any eligible additions or sales under the existing scoring rules.
 
-The compact leaderboard shows three players and the signed-in player's rank. A Supabase Realtime signal refreshes standings across devices after a new score. If the socket is unavailable, active games refresh every five seconds while the page is visible. Players who reach the winning pattern rank first, then players are ranked by completed squares. Ties share rank. Supervisors can expand each player's totals.
+The compact leaderboard shows three players and the signed-in player's rank. Live changes share a team refresh signal during each active second. At the deadline, players and supervisors see the same final standings once eligible writes finish. If the socket is unavailable, active games refresh every five seconds while the page is visible. Players who reach the winning pattern rank first, then players are ranked by completed squares. Ties share rank. Supervisors can expand each player's totals.
 
 Open **Games** to keep the board beside the workspace. Both panes stay interactive, so an agent can log a call while watching the leaderboard. On narrow phones the panes stack and scroll independently. Opening or closing Games preserves the current call draft.
 
@@ -125,13 +125,19 @@ Open **Games** to keep the board beside the workspace. Both panes stay interacti
 
 **Admin → Performance** charts tracker activity over the last 7, 14 or 28 Eastern reporting dates. Daily call volume shows how much work agents entered. Daily active agents counts people who logged at least one call that day. Switch the volume chart to **Per active agent** to see calls divided by that day's active agents. For the full period, the average divides total calls by the sum of daily active agents. Past-day corrections can change the workload charts. Select a day on a chart or open **View daily values** for the underlying numbers.
 
-The technical section at the bottom reports authenticated workspace API requests, HTTP 5xx responses and mean server handling time. The average uses measured requests, and days without a measurement have no latency value. Telemetry began with the first team release. A database outage can prevent a measurement from being recorded.
+The personal dashboard previews an entry when the agent taps **Save tally**. **Saving…** changes to **Saved to your account** after Supabase confirms it. An unconfirmed save restores the previous totals and can be retried with the same submission ID.
+
+The technical section at the bottom reports authenticated workspace API requests, HTTP 5xx responses and mean server handling time. The average uses measured requests, and days without a measurement have no latency value. Technical measurements are batched after the response. A database outage can prevent a measurement from being recorded.
+
+## Architecture and performance
+
+The [system diagrams and API directory](docs/ARCHITECTURE.md) cover reporting, game updates and database relationships. The [capacity report](docs/PERFORMANCE.md) includes measured results and commands for reproducing a 10,000-agent tally burst.
 
 ## Setup
 
 Follow the [deployment guide](DEPLOYMENT.md) to upgrade Supabase before enabling the new frontend and API. Vercel builds the repository from its root.
 
-Install the test dependency and run checks with Node.js 22:
+Install the dependencies and run checks with Node.js 22.
 
 ```sh
 npm ci
@@ -139,7 +145,7 @@ npm test
 npm run build
 ```
 
-There are no runtime npm dependencies. To run locally with an already configured Supabase project, supply the environment values in `.env.example` to your shell, then run `npm run dev`. The local server prints its URL. It does not automatically load `.env` files; Node's `--env-file` option can be used: `node --env-file=.env.local scripts/dev-server.mjs`.
+Vercel Functions keeps the background metrics flush alive after the response. To run locally with an already configured Supabase project, supply the environment values in `.env.example` to your shell, then run `npm run dev`. The local server prints its URL. It does not automatically load `.env` files; Node's `--env-file` option can be used: `node --env-file=.env.local scripts/dev-server.mjs`.
 
 ## Earlier records
 

@@ -306,7 +306,14 @@ export function createHandler({env = process.env, database, fetchImpl = globalTh
       if (header(req,'x-workspace-user') !== user.id) throw new ApiError(401,'AUTH','Your session changed. Sign in again.');
       metricsDatabase = db;
       if (req.method === 'GET') {
-        const data = await db.rpc(READ_ACTIONS[action],{p_user_id:user.id,...(finishedGame ? {p_game_id:finishedGame} : {})});
+        let data;
+        try {
+          data = await db.rpc(READ_ACTIONS[action],{p_user_id:user.id,...(finishedGame ? {p_game_id:finishedGame} : {})});
+        } catch (error) {
+          // The previous authorized board remains available while PostgREST reloads its catalog.
+          if (action !== 'arcadeState' || error.code !== 'FRAME_UNAVAILABLE') throw error;
+          data = await db.rpc('workspace_arcade_snapshot',{p_user_id:user.id});
+        }
         if (action === 'arcadeState') return send(200,gameConnection(projectGame(data,user.id),env));
         if (action === 'gameState') return send(200,gameConnection(data,env));
         if (action === 'adminAccounts') return send(200,accountDirectory(data));

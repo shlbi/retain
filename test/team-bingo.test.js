@@ -135,12 +135,14 @@ test('realtime uses empty invalidations and abandons the old topic when a player
   assert.equal((await status('jane')).channel,channel);
   const game=await launch('sue',{...board,title:'Live push test'});
   assert.equal(game.channel,channel);
+  const signalTick=async()=> (await db.query("select signal_second from workspace_private.bingo_games where id=$1",[game.game.id])).rows[0].signal_second;
+  const firstTick=await signalTick();
   const token=randomUUID();
   await tally('saif',sale,token);
   await tally('saif',sale,token);
   const delivered=async()=> (await db.query('select * from realtime.test_delivery')).rows;
   const expected={payload:{},event:'refresh',topic:channel,private:false};
-  assert.deepEqual(await delivered(),[expected,expected]);
+  assert.deepEqual(await delivered(),firstTick === await signalTick() ? [expected] : [expected,expected]);
   await db.query('update workspace_private.users set supervisor_id=$1 where id=$2',[team.lee,team.jane]);
   const nextChannel=(await status('sue')).channel;
   assert.notEqual(nextChannel,channel);

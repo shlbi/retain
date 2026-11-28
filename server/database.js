@@ -7,6 +7,10 @@ export const invalidReset = () => new ApiError(400,'INVALID_RESET','The username
 /** Map only explicit domain error categories; hide Postgres diagnostics from clients. */
 export function databaseError(error, rpcName) {
   const category = typeof error?.message === 'string' ? error.message.split(':',1)[0] : '';
+  if (rpcName === 'workspace_team_frame' && error?.code === 'PGRST202' &&
+      /^Could not find the function public\.workspace_team_frame\(/.test(error.message)) {
+    return new ApiError(503,'FRAME_UNAVAILABLE','Team standings are upgrading.');
+  }
   if (rpcName === 'auth_create_verified_session' && error?.code === 'PGRST202' &&
       /^Could not find the function public\.auth_create_verified_session\(/.test(error.message)) {
     return new ApiError(503,'VERIFIED_SESSION_UNAVAILABLE','The database session update is unavailable.');
