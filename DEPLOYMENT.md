@@ -28,6 +28,8 @@ This app uses Supabase Postgres with its own username/password authentication. S
 
 Apply both the **line_balances** and **game_library** migrations for the illustrated game catalog and line-based reporting. Verify that Admin → Games lists 19 games. Enable one for a test supervisor, open Games → Game library as that supervisor, and confirm that an agent can see the scheduled board. Check a 3-to-2 mobile entry on the agent and team dashboards.
 
+Apply **call_log_shortcuts** before enabling **+1 account** and **Change last call date**. A synthetic smoke check is to save a call with a mobile sale, add one account to its outcome, refresh, and move the call to another date. Check that both accounts and the sale moved with the one call.
+
 Apply **save_performance** and **team_board_frames** before releasing the matching API. This query checks the new objects without reading staff records.
 
 ```sql

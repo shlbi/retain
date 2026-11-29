@@ -44,3 +44,12 @@ test('empty histories stay empty and empty-state text is escaped', () => {
   assert.equal(groupedCsv(rows).split('\r\n').length, 1);
   assert.ok(groupedTable(rows, {empty:'<img>'}).includes('&lt;img&gt;'));
 });
+
+test('only editable account rows offer the group count shortcut', () => {
+  const rows = groupedRows([day]);
+  const html = groupedTable(rows,{editable:true,increment:true});
+  assert.equal(html.match(/>\+1 account</g)?.length,2);
+  assert.equal(html.match(/>\+1 wash pair</g)?.length,2);
+  assert.doesNotMatch(groupedTable(rows,{increment:true}),/add-group-account/);
+  assert.doesNotMatch(groupedTable(groupedRows([day],'mobile'),{editable:true,increment:true}),/add-group-account/);
+});

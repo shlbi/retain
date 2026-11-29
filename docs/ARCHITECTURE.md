@@ -32,6 +32,7 @@ erDiagram
   USERS ||--o{ USERS : supervises
   USERS ||--o{ TALLY_DAYS : logs
   TALLY_DAYS ||--o{ TALLY_GROUPS : contains
+  TALLY_DAYS ||--o| LATEST_TALLY : locates
   USERS ||--o{ TALLY_RECEIPTS : owns
   TEAMS ||--o{ BINGO_GAMES : schedules
   BINGO_GAMES ||--o{ BINGO_SCORES : credits
@@ -53,6 +54,9 @@ The HTTP entry point is `/api/workspace`. Named GET actions use the `action` que
 | POST | `requestPasswordChange`, `completePasswordChange` | Request admin review or redeem an approved single-use reset code. |
 | GET | `state` | `workspace_tally_state` returns the caller’s days, grouped history and assigned goals. |
 | POST | `tally` | `workspace_session_tally` authenticates and applies the day, grouped contribution and retry ID. |
+| GET | `lastCall` | Returns the date and revision for the signed-in agent’s latest submission, or null for ambiguous grouped history. |
+| POST | `addGroupAccount` | Increments a selected existing group, including a matching partner for a wash. Retries reuse the same receipt. |
+| POST | `moveLastCall` | Reads the latest contribution, computes both date totals and verifies the revision under the agent lock before moving it. |
 | POST | `correctCall`, `editDay` | Atomically correct a contribution or replace a day after checking the expected original values. A same-day service correction may set `preserveSales` to keep all three daily sales counters while replacing the call’s account outcomes. Moving or removing a call requires the original sales contribution. |
 | POST | `goal` | Compatibility endpoint. Personal goal changes are restricted. |
 | GET | `teamContext`, `teamReport` | Role and roster, or the supervisor's combined team report. |

@@ -45,6 +45,7 @@ let repo, ready=false, busy=false, view='today', filter='all', page=0, allHistor
 let selectedDay=dayKey(), previousDay=selectedDay, lastFocus=null, toastTimer;
 let sessionUser=null, authMode='login', authBusy=false, sessionEpoch=0, sessionRequest=0, authenticating=false;
 let pendingRead=null;
+const pendingIncrements = new Map();
 let requestedView = location.hash.slice(1);
 const adminGames = createGameLibrary({root:document.getElementById('admin-games'),request:apiRequest,actor:()=>sessionUser?.id,admin:true});
 const games = createGames({apiRequest,onOpen:() => { if (view !== 'today') setView('today'); }});
@@ -172,11 +173,12 @@ function renderDashboard(day = currentDay()){
 }
 function renderCallLog() {
   const filtered = historyRows();
+  document.querySelector('[data-action="last-call-date"]').hidden = !ready || !canLog();
   document.querySelector('[data-action="export"]').disabled = !ready;
 
   document.querySelector('[data-action="edit-day"]').hidden = allHistory || !canLog() || !ready || !currentDay();
   const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));page=Math.min(page,pages-1);
-  $('all-calls').innerHTML=groupedTable(filtered.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE), {showDate:allHistory,editable:canLog() && ready});
+  $('all-calls').innerHTML=groupedTable(filtered.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE), {showDate:allHistory,editable:canLog() && ready,increment:true});
   $('table-footer').textContent=`${filtered.length} outcome group${filtered.length===1?'':'s'} · ${allHistory?'All dates':selectedDay}`;
   $('pagination').innerHTML=pages>1?`<button class="button secondary" data-action="previous-page" ${page===0?'disabled':''}>Previous</button><span>Page ${page+1} of ${pages}</span><button class="button secondary" data-action="next-page" ${page===pages-1?'disabled':''}>Next</button>`:'';
   document.querySelectorAll('[data-filter]').forEach(el=>{el.classList.toggle('active',el.dataset.filter===filter);el.setAttribute('aria-pressed',String(el.dataset.filter===filter));});
@@ -353,7 +355,7 @@ function showHelp() {
     <div class="help-rule"><strong>Mobile orders and lines</strong><p>One order can contain 1–12 lines. Two orders with three lines each count as two orders and six lines. Both rates divide by all logged calls, including washes. Mobile line save uses ending lines capped at starting lines, divided by starting lines. Accounts without recorded balances and wash pairs are excluded. A replacement sale leaves a 3-to-3 balance at 100%.</p></div>
     <div class="help-rule"><strong>Daily goals</strong><p>Reports use Eastern time. Each ring closes when its rate reaches your target. Remaining saves assume every next eligible account or call succeeds. Sales estimates assume one new order or line per next call.</p></div>
     ${watchingTeam() ? '<div class="help-rule"><strong>Team reports</strong><p>Select the team name to combine the current roster’s counts for each date. Rates use combined successes and opportunities. Each metric with the same target for every member shows progress toward that shared goal.</p></div>' : ''}
-    <div class="help-rule"><strong>Saved history</strong><p>Each submission updates your daily totals in Supabase. Accounts with the same outcome and service tags share a row. Mobile orders and lines have their own daily total. Refresh or sign in on another device to see confirmed saves. In your call log, choose Edit call to change one call’s services, accounts, mobile sales or report date, or remove the call. When calls share a date, select the original account outcomes if prompted. You can correct services without assigning the day’s mobile sales to a call. To change sales, move the call or remove it, confirm its original orders and lines. Use Edit day totals for a bulk correction.</p></div>
+    <div class="help-rule"><strong>Saved history</strong><p>Each submission updates your daily totals in Supabase. Accounts with the same outcome and service tags share a row. Mobile orders and lines have their own daily total. Refresh or sign in on another device to see confirmed saves. Use +1 account on an outcome row to count another account with the same tags. A wash adds one matched pair. Change last call date moves the most recently logged call with its accounts and sales. Choose Edit call to change one call’s services, accounts, mobile sales or report date, or remove the call. When calls share a date, select the original account outcomes if prompted. You can correct services without assigning the day’s mobile sales to a call. To change sales, move the call or remove it, confirm its original orders and lines. Use Edit day totals for a bulk correction.</p></div>
     <div class="dialog-actions"><button class="button primary" data-action="close-dialog">Done</button></div>`);
 }
 /** Show the numerator, denominator, and assumptions behind a circle. */
@@ -384,6 +386,106 @@ function exportCalls() {
   const rows = historyRows();
   download(new Blob([groupedCsv(rows)], {type:'text/csv;charset=utf-8;'}), `${showingTeamReport()?'team':'daily'}-tallies-${allHistory?'all-dates':selectedDay}.csv`);
   showToast('Grouped totals exported');
+}
+
+// Keys live only for an unconfirmed click. Repeating it checks the original write receipt.
+async function addGroupAccount(day, index) {
+  if (!ready || busy || !canLog()) return;
+  const source = state.days.find(item => item.day === day);
+  const group = source?.groups[index];
+  if (!group) return;
+  const actor = sessionUser.id, epoch = sessionEpoch;
+  const tagsOnly = ({count, ...tags}) => tags;
+  const tags = tagsOnly(group);
+
+  async function increment(partner = null) {
+    if (epoch !== sessionEpoch || busy || !canLog()) return;
+    const key = JSON.stringify([day, tags, partner]);
+    const requestId = pendingIncrements.get(key) ?? crypto.randomUUID();
+    pendingIncrements.set(key, requestId);
+    try {
+      await writeToStore(() => apiRequest('addGroupAccount',{day,tags,partner,requestId},actor));
+    } catch (error) {
+      if (epoch !== sessionEpoch) return;
+      if (!['NETWORK','STORAGE'].includes(error.code)) pendingIncrements.delete(key);
+      throw error;
+    }
+    pendingIncrements.delete(key);
+    if (epoch !== sessionEpoch) return;
+    if ($('log-shortcut-form')) $('detail-dialog').close();
+    await syncFromStorage();
+    if (epoch === sessionEpoch) showToast(partner ? '1 wash pair added' : '1 account added');
+  }
+
+  if (!group.washed) return increment();
+  const partners = source.groups.filter(candidate => candidate.washed &&
+    candidate.before.join() === group.before.join() && Boolean(candidate.kept.length) !== Boolean(group.kept.length));
+  if (!partners.length) throw new Error('Refresh the call log to load the matching wash outcome.');
+  if (partners.length === 1) return increment(tagsOnly(partners[0]));
+  showDialog('Add a wash pair', '<form id="log-shortcut-form"><label>Matching outcome<select required></select></label><p role="alert"></p><div class="dialog-actions"><button class="button primary">Add wash pair</button></div></form>');
+  const form = $('log-shortcut-form'), select = form.querySelector('select');
+  select.add(new Option('Choose an outcome',''));
+  const rows = groupedRows([source]);
+  partners.forEach((candidate,i) => {
+    const row = rows.find(row => row.groupIndex === source.groups.indexOf(candidate));
+    const label = [row.outcome, ...row.kept.map(s => s+' kept'), ...row.disconnected.map(s => s+' disconnected'),
+      ...row.added.map(s => s+' added'), ...(row.lineStart === undefined ? [] : [`Mobile lines ${row.lineStart} → ${row.lineEnd}`])];
+    select.add(new Option(label.join(' · '),String(i)));
+  });
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (busy || !select.value) return;
+    try { await increment(tagsOnly(partners[Number(select.value)])); }
+    catch (error) { form.querySelector('[role="alert"]').textContent = error.message; }
+  };
+}
+
+async function changeLastCallDate() {
+  if (!ready || busy || !canLog()) return;
+  const actor = sessionUser.id, epoch = sessionEpoch;
+  showDialog('Change last call date','<div id="last-call-status" role="status">Loading your last call…</div>');
+  const status = $('last-call-status');
+  const active = () => epoch === sessionEpoch && $('detail-dialog').open && status.isConnected;
+  let last;
+  try { last = await apiRequest('lastCall',undefined,actor); }
+  catch (error) { if (active()) status.textContent = error.message; return; }
+  if (!active()) return;
+  if (!last) {
+    status.textContent = state.days.length
+      ? 'This history is grouped. Use Edit call on the original outcome row to move a past call. Your next logged call will appear here automatically.'
+      : 'Log a call first. You can change its report date here after saving.';
+    return;
+  }
+  showDialog('Change last call date','<form id="log-shortcut-form"><p id="last-call-summary"></p><label>Report date (Eastern)<input name="day" type="date" required></label><p role="alert"></p><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit" disabled>Save date</button></div></form>');
+  const form = $('log-shortcut-form'), input = form.elements.day, save = form.querySelector('[type="submit"]');
+  $('last-call-summary').textContent = 'Your last call was logged for '+last.day+'. Its accounts and mobile sales move together.';
+  input.value = last.day;
+  input.max = dayKey();
+  input.oninput = () => { save.disabled = !input.validity.valid || input.value === last.day; };
+  let attempt;
+  input.focus();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (busy || !input.validity.valid || input.value === last.day || epoch !== sessionEpoch) return;
+    const day = input.value;
+    if (attempt?.day !== day) attempt = {day,revision:last.revision,requestId:crypto.randomUUID()};
+    save.disabled = true;
+    input.disabled = true;
+    try {
+      await writeToStore(() => apiRequest('moveLastCall',attempt,actor));
+      if (epoch !== sessionEpoch) return;
+      selectedDay = day; allHistory = false; page = 0; filter = 'all';
+      $('detail-dialog').close();
+      await syncFromStorage();
+      if (epoch === sessionEpoch) showToast('Last call moved to '+day);
+    } catch (error) {
+      if (epoch !== sessionEpoch) return;
+      form.querySelector('[role="alert"]').textContent = error.message;
+      const conflict = error.code === 'CONFLICT';
+      input.disabled = conflict || ['NETWORK','STORAGE'].includes(error.code);
+      save.disabled = conflict;
+    }
+  };
 }
 
 function editCall(day, groupIndex) {
@@ -469,9 +571,11 @@ async function onClick(event) {
     case 'confirm-sign-out': await finishSignOut(); break;
     case 'toggle-password': setPasswordVisible($('password').type==='password'); break;
     case 'edit-day': openHistoryEditor(selectedDay); break;
+    case 'add-group-account': await addGroupAccount(button.dataset.day,Number(button.dataset.group)); break;
+    case 'last-call-date': await changeLastCallDate(); break;
     case 'edit-call': editCall(button.dataset.day,Number(button.dataset.group)); break;
     case 'help': showHelp(); break;
-    case 'close-dialog': if (!(busy && $('correction-form'))) $('detail-dialog').close(); break;
+    case 'close-dialog': if (!(busy && ($('correction-form') || $('log-shortcut-form')))) $('detail-dialog').close(); break;
     case 'metric-goals': $('detail-dialog').close(); setView('goals'); break;
     case 'export': exportCalls(); break;
     case 'all-history': allHistory=!allHistory; page=0; renderCallLog(); break;
@@ -600,7 +704,7 @@ function invalidAuthField(id,message) {
 }
 /** Clear one account's data before displaying another account or the sign-in form. */
 function showSignIn(message=''){
- sessionEpoch++;sessionRequest++;sessionUser=null;authMode='login';ready=false;repo?.close();repo=null;busy=false;pendingRead=null;state=emptyState();closeEntry();$('detail-dialog').close();entry.reset();games.closeSession(); adminGames.clear();teamGoals.reset();applyRole({role:'agent',agents:[]});clearAdminReport();renderDashboard();$('workspace-view').hidden=true;$('auth-view').hidden=false;$('toast').hidden=true;clearTimeout(toastTimer);$('password').value='';$('auth-status').textContent='';renderAuth();setAuthBusy(false);authMessage(message);
+ pendingIncrements.clear();sessionEpoch++;sessionRequest++;sessionUser=null;authMode='login';ready=false;repo?.close();repo=null;busy=false;pendingRead=null;state=emptyState();closeEntry();$('detail-dialog').close();entry.reset();games.closeSession(); adminGames.clear();teamGoals.reset();applyRole({role:'agent',agents:[]});clearAdminReport();renderDashboard();$('workspace-view').hidden=true;$('auth-view').hidden=false;$('toast').hidden=true;clearTimeout(toastTimer);$('password').value='';$('auth-status').textContent='';renderAuth();setAuthBusy(false);authMessage(message);
 }
 async function enterWorkspace(user){
  const epoch=++sessionEpoch;
@@ -679,7 +783,7 @@ document.addEventListener('click',event=>{onClick(event).catch(e=>storageError(e
 document.addEventListener('keydown',onKeydown);
 
 $('detail-dialog').addEventListener('cancel', event => {
-  if (busy && ($('history-edit-form') || $('correction-form'))) event.preventDefault();
+  if (busy && ($('history-edit-form') || $('correction-form') || $('log-shortcut-form'))) event.preventDefault();
 });
 $('auth-form').addEventListener('submit',submitAuth);
 $('auth-form').addEventListener('input', ({target}) => {

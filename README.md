@@ -38,7 +38,11 @@ Each report date has one row per combination of outcome and service tags. Identi
 | SPS · Internet kept | 11 accounts |
 | Mobile sold | 6 orders · 9 lines |
 
-In your own **Call log**, choose **Edit call** on an outcome or mobile-sales row. A single-call date opens with the original selections filled in. On dates with one account per call, selecting an outcome opens that account for editing. For multi-account calls, select the original account quantities when prompted. Same-day service corrections preserve daily sales automatically. To edit sales, move or remove a call, confirm its original sales when prompted. Supabase stores daily groups, so it can’t recover which accounts or orders went together on those dates.
+In your own **Call log**, tap **+1 account** beside the matching tags to increase that row by one. For a wash, **+1 wash pair** increases both matching rows. These actions update account-based rates while preserving call and sales counts.
+
+Choose **Change last call date**, pick the Eastern report date and tap **Save date**. This moves the most recently submitted call, including all its accounts, orders and lines. It works after refreshing or switching devices. Older grouped history may require **Edit call** to identify the original contribution.
+
+For other changes, choose **Edit call** on an outcome or mobile-sales row. A single-call date opens with the original selections filled in. On dates with one account per call, selecting an outcome opens that account for editing. For multi-account calls, select the original account quantities when prompted. Same-day service corrections preserve daily sales automatically. To edit sales, move or remove a call, confirm its original sales when prompted. Supabase stores daily groups, so it can’t recover which accounts or orders went together on those dates.
 
 Change the starting, kept or added services, add or remove accounts, adjust mobile orders and lines, or change the Eastern report date. Use **Edit one separately** to split a matching account from a group. The outcome preview shows the revised tags, including washes. Under **Mobile sales**, mark which accounts gained Mobile service. **Save changes** updates the affected dates and recalculates their rates. To undo a mistaken entry, choose **Remove call** and confirm. **Edit day totals** opens the bulk editor. A correction checks both date snapshots and can be retried safely. Supervisors can view agent and team logs. Agents edit their own history.
 
@@ -48,7 +52,7 @@ The account counts and the sales counts use different units. For example, a call
 
 Supabase Postgres stores grouped daily history and goals for each signed-in user. After a confirmed save, refreshing, reopening the site or signing in on another device loads those totals. The browser holds only the displayed view and unfinished selections in memory. A refresh clears an unsaved form. There is no browser database, offline queue or end-of-shift save step.
 
-Each submission includes a random retry token so retrying the same submission cannot add it twice. The server applies the grouped changes and daily counters in one transaction. Account-level outcome groups and daily mobile totals retain no association with individual orders or calls in the history.
+Each submission includes a random retry token so retrying the same submission cannot add it twice. The server applies the grouped changes and daily counters in one transaction. Permanent history consists of daily totals. To support the date shortcut, Supabase also retains the most recent anonymous contribution per agent until the next submission replaces it. It contains fixed outcome tags and counts. An edit that rebuilds its source date clears it.
 
 Use credentials created specifically for this tracker. Each can contain 1–8 characters. Usernames cannot start with a digit, `p` or `P`. Existing accounts can continue to sign in with their original credentials. To request access, choose **Agent** or **Supervisor** on the sign-up screen. After an admin approves the request, sign in with the same username and password.
 

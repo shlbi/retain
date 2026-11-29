@@ -1,8 +1,8 @@
 import { createRequestMetrics } from './request-metrics.js';
 import { correctionChanges } from '../dist/call-correction.js';
-import { DEFAULT_GOALS } from '../dist/model.js';
-import { StorageError } from '../dist/validation.js';
-import { validateDayTotals, validateTallyState, validateTallyUpdate, validateTeamReport } from '../dist/tally-validation.js';
+import { DEFAULT_GOALS, dayKey } from '../dist/model.js';
+import { StorageError, validDay } from '../dist/validation.js';
+import { validateOutcomeTags, validateDayTotals, validateTallyState, validateTallyUpdate, validateTeamReport } from '../dist/tally-validation.js';
 import { credentials, existingUsername, hashPassword, needsPasswordUpgrade, verifyPassword, tokenHash, newPasswordChangeCode, newSession, sessionToken, sessionCookie, SESSION_SECONDS } from './auth.js';
 import { playMove, projectGame } from './arcade-engine.js';
 import { gameById, validateConfig } from '../dist/arcade-catalog.js';
@@ -10,6 +10,7 @@ import { gameConnection } from './game-connection.js';
 import { ApiError, createDatabase, invalidReset } from './database.js';
 
 const ACTION_FIELDS = { arcadeAccess:['supervisorId','kind','enabled'], arcadeLaunch:['supervisorId','kind','rules','game'], arcadeMove:['id','revision','choice'], signup:['username','password','requestedRole'],login:['username','password'],logout:[],tally:['day','delta','requestId'],goal:['key','value'],editDay:['expected','replacement'],
+  moveLastCall:['revision','day','requestId'], addGroupAccount:['day','tags','partner','requestId'],
   correctCall:['source','destinationDay','destination','original','revised','requestId','preserveSales'],
   adminCreateAccount:['username','password','role','supervisorId'],adminReviewSignup:['requestId','decision','role','supervisorId'],
   adminAssignAccount:['accountId','role','supervisorId','expectedRole','expectedSupervisorId'],
@@ -19,7 +20,7 @@ const ACTION_FIELDS = { arcadeAccess:['supervisorId','kind','enabled'], arcadeLa
   adminDeleteAccount:['accountId','expectedUsername','expectedRole','expectedSupervisorId','expectedTeamId','expectedTeamName','expectedMemberIds'],
   requestPasswordChange:['username'],completePasswordChange:['username','code','password'],adminReviewPasswordChange:['requestId','decision'],
   agentState:['agentId'],teamGoals:['agentIds','goals'],gameSchedule:['title','incentive','startsAt','endsAt','pattern','squares']};
-const READ_ACTIONS = {gameLibrary:'workspace_game_library',arcadeState:'workspace_team_frame',
+const READ_ACTIONS = {lastCall:'workspace_last_call',gameLibrary:'workspace_game_library',arcadeState:'workspace_team_frame',
   state:'workspace_tally_state', teamContext:'workspace_team_context', teamReport:'workspace_team_report',
   adminStats:'workspace_admin_stats', adminPerformance:'workspace_admin_performance',
   adminAccounts:'workspace_admin_accounts', gameState:'workspace_game_state'
@@ -315,6 +316,11 @@ export function createHandler({env = process.env, database, fetchImpl = globalTh
           data = await db.rpc('workspace_arcade_snapshot',{p_user_id:user.id});
         }
         if (action === 'arcadeState') return send(200,gameConnection(projectGame(data,user.id),env));
+        if (action === 'lastCall') {
+          if (data === null) return send(200,null);
+          if (!validDay(data?.day) || !isUuid(data.revision)) throw new ApiError(503,'STORAGE','Could not read the last call.');
+          return send(200,{day:data.day,revision:data.revision});
+        }
         if (action === 'gameState') return send(200,gameConnection(data,env));
         if (action === 'adminAccounts') return send(200,accountDirectory(data));
         if (action === 'teamReport') return send(200,safeResult(data,validateTeamReport));
@@ -427,6 +433,28 @@ export function createHandler({env = process.env, database, fetchImpl = globalTh
             p_expected_role:expectedRole,p_expected_supervisor_id:expectedSupervisorId
           });
           break;
+        }
+        case 'addGroupAccount': {
+          const {day,tags,partner,requestId} = body;
+          if (!validDay(day) || !isUuid(requestId)) throw VALIDATION('Select an outcome from your call log.');
+          const added = await db.rpc('workspace_add_group_account',{p_user_id:user.id,p_day:day,p_tags:validateOutcomeTags(tags),
+            p_partner:partner == null ? null : validateOutcomeTags(partner),p_request_id:requestId});
+          if (added !== true) throw new ApiError(503,'STORAGE','Could not confirm the account count. Try again.');
+          return send(200,{ok:true});
+        }
+        case 'moveLastCall': {
+          const {day,revision,requestId} = body;
+          if (!validDay(day) || day > dayKey() || !isUuid(revision) || !isUuid(requestId) || revision === requestId)
+            throw VALIDATION('Choose a report date through today.');
+          const last = await db.rpc('workspace_last_call',{p_user_id:user.id,p_destination:day});
+          if (last?.revision === requestId && last.day === day) return send(200,{ok:true});
+          if (!last || last.revision !== revision) throw new ApiError(409,'CONFLICT','The last call changed. Reopen the date picker.');
+          if (last.day === day) throw VALIDATION('Choose a different report date.');
+          const changes = correctionChanges({source:last.source,destination:last.destination,destinationDay:day,
+            original:last.delta,revised:last.delta,requestId});
+          const moved = await db.rpc('workspace_move_last_call',{p_user_id:user.id,p_revision:revision,p_destination:day,p_changes:changes,p_request_id:requestId});
+          if (moved !== true) throw new ApiError(503,'STORAGE','Could not confirm the date change. Try again.');
+          return send(200,{ok:true});
         }
         case 'correctCall': {
           const changes = correctionChanges(body);

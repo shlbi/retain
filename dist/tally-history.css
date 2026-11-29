@@ -67,3 +67,19 @@
   .tally-edit, .correction-options button { min-height: 44px; }
   #correction-form input[type="number"], #correction-form input[type="date"] { font-size: 16px; }
 }
+
+.log-quick-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.log-quick-tools .all-history-btn { margin: 0; }
+.tally-add { display: block; margin: 5px 0 0 auto; padding: 7px 10px; border-radius: 6px; background: #e7f0fb; color: #174e90; font-weight: 650; white-space: nowrap; }
+.tally-add:hover { background: #d8e8fb; }
+.tally-add + .tally-edit { border: 0; background: transparent; font-weight: 500; }
+#log-shortcut-form { display: grid; gap: 14px; }
+#log-shortcut-form label { display: grid; gap: 6px; }
+#log-shortcut-form :is(select,input) { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px; border: 1px solid #b7cae1; border-radius: 7px; color: inherit; background: white; font: inherit; }
+#log-shortcut-form .dialog-actions, #log-shortcut-form p { margin: 0; }
+#log-shortcut-form [role="alert"] { color: #a33226; }
+@media (max-width: 600px) {
+  .log-quick-tools { margin-bottom: 12px; }
+  .log-quick-tools button, .tally-add { min-height: 44px; }
+  #log-shortcut-form :is(input,select) { font-size: 16px; }
+}

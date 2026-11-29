@@ -14,6 +14,7 @@ The November 19, 2026 inventory found ten application tables in `workspace_priva
 | `auth_limits` | Attempts in one authentication rate-limit bucket and its current window | Primary key `bucket_key`. The server hashes user or network identifiers when constructing applicable bucket keys. |
 | `tally_days` | One agent's totals for one Eastern reporting date, including calls, save opportunities, saves, mobile orders and lines | Primary key `(user_id, day)`. `user_id` references `users.id`. |
 | `tally_groups` | The number of customer accounts with the same fixed service/outcome tags for an agent on a date | Primary key `(user_id, day, tags)`. `(user_id, day)` references `tally_days`. |
+| `latest_tally` | The most recently submitted call’s grouped counters and a random revision for moving its report date | Primary key `user_id`. The composite (user, day) foreign key references `tally_days` with cascading deletion. Only the private routines access the table. |
 | `tally_receipts` | A digest of a submission's random retry token, with a digest used to verify repeat submissions | Primary key `(user_id, retry_key)`. `user_id` references `users.id`. Repeating a confirmed submission with the same data counts it once. |
 | `bingo_games` | One supervisor's game, schedule, incentive, winning pattern and nine squares | Primary key `id`. `supervisor_id` references `users.id`. |
 | `bingo_scores` | A player's accumulated scoring counters for one game | Primary key `(game_id, user_id)`. These IDs reference `bingo_games.id` and `users.id`. |
@@ -21,7 +22,9 @@ The November 19, 2026 inventory found ten application tables in `workspace_priva
 
 ## Call corrections
 
-The authenticated API calculates the change from one original call contribution and its replacement. The new `workspace_correct_call` routine applies the source and destination totals in one transaction, under the same user lock as call entry. The private implementation checks the agent or admin role, compares both expected dates, and removes a day when its last call is removed. A retry uses the existing digest-only receipt table. Only the server role can execute the routine. The database retains daily outcome groups and counters. It does not retain the original and revised calls or an order-to-account association.
+The authenticated API calculates the change from one original call contribution and its replacement. The new `workspace_correct_call` routine applies the source and destination totals in one transaction, under the same user lock as call entry. The private implementation checks the agent or admin role, compares both expected dates, and removes a day when its last call is removed. A retry uses the existing digest-only receipt table. Only the server role can execute the routine. The database retains daily outcome groups and counters. Every new submission also replaces the agent’s one latest-tally record. Replaying an earlier receipt leaves that record alone. The migration can recover it from historical totals only for users with exactly one recorded call. Replacing a day’s groups clears a latest record for that day.
+
+`workspace_add_group_account` increments an exact tag group, or both sides of a matching wash, under the agent lock. If the last submission on that date contains those tags, its account quantities increase as well. `workspace_last_call` supplies the report date and revision to the API. For a move the API can also request the current contribution and both day snapshots. `workspace_move_last_call` checks the revision, applies both changes atomically, and retains the moved call as the latest. These corrections leave competition scores intact.
 
 ## Teams and read access
 

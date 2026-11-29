@@ -74,14 +74,16 @@ function rowTags(row) {
   return tags.join('');
 }
 
-export function groupedTable(rows, {showDate = false, empty = 'No saved outcomes for this date.', editable = false} = {}) {
+export function groupedTable(rows, {showDate = false, empty = 'No saved outcomes for this date.', editable = false, increment = false} = {}) {
   if (!rows.length) return `<p class="tally-empty">${escapeHtml(empty)}</p>`;
   const body = rows.map(row => {
     const count = row.kind === 'mobile'
       ? `${countLabel(row.orders, 'order')} · ${countLabel(row.lines, 'line')}`
       : countLabel(row.count, 'account');
     const date = showDate ? `<td class="tally-date"><time datetime="${escapeHtml(row.day)}">${formatDay.format(new Date(row.day + 'T00:00:00Z'))}</time></td>` : '';
-    return `<tr>${date}<td><span class="outcome-tags">${rowTags(row)}</span></td><td class="tally-count">${count}${editable ? `<button class="tally-edit" data-action="edit-call" data-day="${row.day}" data-group="${row.groupIndex ?? -1}" aria-label="Edit one call from ${escapeHtml(row.outcome)} on ${row.day}">Edit call</button>` : ''}</td></tr>`;
+    const add = editable && increment && row.kind !== 'mobile'
+      ? `<button type="button" class="tally-add" data-action="add-group-account" data-day="${row.day}" data-group="${row.groupIndex}">${row.washed ? '+1 wash pair' : '+1 account'}</button>` : '';
+    return `<tr>${date}<td><span class="outcome-tags">${rowTags(row)}</span></td><td class="tally-count">${count}${add}${editable ? `<button class="tally-edit" data-action="edit-call" data-day="${row.day}" data-group="${row.groupIndex ?? -1}" aria-label="Edit one call from ${escapeHtml(row.outcome)} on ${row.day}">Edit call</button>` : ''}</td></tr>`;
   }).join('');
   return `<table class="tally-table"><thead><tr>${showDate ? '<th scope="col">Date</th>' : ''}<th scope="col">Outcome tags</th><th scope="col" class="tally-count">Count</th></tr></thead><tbody>${body}</tbody></table>`;
 }

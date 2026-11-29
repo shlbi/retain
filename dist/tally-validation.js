@@ -35,6 +35,13 @@ function validateGroup(value) {
   return {before, kept, added, ...(known ? {lineStart:value.lineStart,lineEnd:value.lineEnd} : {}), washed:value.washed, count:value.count};
 }
 
+/** Accept only the fixed tags for one existing daily account group. */
+export function validateOutcomeTags(tags) {
+  if (!tags || Object.hasOwn(tags,'count')) invalid();
+  const {count,...canonical} = validateGroup({...tags,count:1});
+  return canonical;
+}
+
 function checkedTotals(value, keys) {
   exactFields(value, keys);
   if (!countFields.every(key => Number.isSafeInteger(value[key]) && value[key] >= 0) ||

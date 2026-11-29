@@ -707,3 +707,32 @@ test('one-call corrections bind both dates to the signed-in agent and reject spo
   assert.equal((await request(handler,{body:{...body,userId:USER_B.id},cookie})).status,400);
   assert.equal((await request(handler,{body:{...body,original:{...delta,accountNumber:'ignored?'}},cookie})).status,400);
 });
+
+test('the date shortcut exposes only metadata and operates on the current user’s latest revision', async () => {
+  const db = fakeDatabase(), rpc = db.rpc.bind(db), cookie = session();
+  const revision = USER_B.id, target = '2025-11-05', last = {day,revision,delta,source:{day,...delta},destination:null};
+  const {count,...tags} = delta.groups[0];
+  db.rpc = async (name,args) => {
+    if (name === 'workspace_last_call') { assert.equal(args.p_user_id,USER_A.id); return last; }
+    if (name === 'workspace_move_last_call') {
+      assert.equal(args.p_user_id,USER_A.id);
+      assert.deepEqual(args.p_changes.map(x=>x.day),[day,target]);
+      assert.equal(args.p_changes[1].replacement.mobileLines,5);
+      return true;
+    }
+    if (name === 'workspace_add_group_account') { assert.deepEqual(args.p_tags,tags); assert.equal(args.p_user_id,USER_A.id); return true; }
+    return rpc(name,args);
+  };
+  const handler = createHandler({env:ENV,database:db});
+  const post = body => request(handler,{cookie,body});
+  const metadata = await request(handler,{method:'GET',url:'/api/workspace?action=lastCall',cookie});
+  assert.deepEqual(metadata.body,{day,revision});
+  const move = {action:'moveLastCall',day:target,requestId,revision};
+  assert.equal((await post(move)).status,200);
+  assert.equal((await post({...move,revision:USER_A.id})).status,409);
+  assert.equal((await post({...move,day:'9999-01-01'})).status,400);
+  assert.equal((await post({...move,userId:USER_B.id})).status,400);
+  const add = {action:'addGroupAccount',day,requestId,tags,partner:null};
+  assert.equal((await post(add)).status,200);
+  assert.equal((await post({...add,tags:{...tags,count:10}})).status,400);
+});
