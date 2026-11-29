@@ -54,10 +54,17 @@ function adjust(summary, day, delta, sign, requestId) {
 }
 
 /** Compute both dates on the server from single-call contributions. An empty date is represented by null. */
-export function correctionChanges({source, destinationDay, destination, original, revised, requestId}) {
+export function correctionChanges({source, destinationDay, destination, original, revised, requestId, preserveSales = false}) {
   const expected = validateDayTotals(source);
   const before = validateTallyUpdate(expected.day, original, requestId).delta;
-  const remainder = adjust(expected, expected.day, before, -1, requestId);
+  // A same-day service edit can be determined even when the original sale allocation is unknown.
+  const noSales = {saleCalls:0, mobileOrders:0, mobileLines:0};
+  if (typeof preserveSales !== 'boolean' || (preserveSales && (destinationDay !== expected.day || destination !== null ||
+      revised == null || before.mobileOrders !== 0 || revised.mobileOrders !== 0))) {
+    invalid('Confirm the original mobile sales before moving, removing or changing sales on a call.');
+  }
+  const serviceDay = preserveSales ? {...expected,...noSales} : expected;
+  const remainder = adjust(serviceDay, expected.day, before, -1, requestId);
   if (revised === null) {
     if (destinationDay !== expected.day || destination !== null) invalid('A removal affects only the original date.');
     return [{day:expected.day,expected,replacement:remainder}];
@@ -66,7 +73,13 @@ export function correctionChanges({source, destinationDay, destination, original
   const after = validateTallyUpdate(destinationDay, revised, requestId).delta;
   if (destinationDay === expected.day) {
     if (destination !== null) invalid('Choose one original report date.');
-    return [{day:expected.day,expected,replacement:adjust(remainder, expected.day, after, 1, requestId)}];
+    const replacement = adjust(remainder, expected.day, after, 1, requestId);
+    if (preserveSales) {
+      replacement.mobileOrders = expected.mobileOrders;
+      replacement.mobileLines = expected.mobileLines;
+      replacement.saleCalls = expected.saleCalls;
+    }
+    return [{day:expected.day,expected,replacement}];
   }
   const target = destination === null ? null : validateDayTotals(destination);
   if (target && target.day !== destinationDay) invalid('Check the destination report date.');

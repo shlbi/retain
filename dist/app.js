@@ -166,7 +166,7 @@ function renderDashboard(day = currentDay()){
   $('nav-count').textContent = state.days.reduce((n, item) => n + item.calls, 0);
   const rows = groupedRows(day ? [day] : []);
   $('recent-count').textContent = rows.length;
-  $('recent-calls').innerHTML = groupedTable(rows.slice(0, 5));
+  $('recent-calls').innerHTML = groupedTable(rows.slice(0, 5), {editable:canLog() && ready && !busy});
 
   renderDate();renderCallLog();
 }
@@ -174,6 +174,7 @@ function renderCallLog() {
   const filtered = historyRows();
   document.querySelector('[data-action="export"]').disabled = !ready;
 
+  document.querySelector('[data-action="edit-day"]').hidden = allHistory || !canLog() || !ready || !currentDay();
   const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));page=Math.min(page,pages-1);
   $('all-calls').innerHTML=groupedTable(filtered.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE), {showDate:allHistory,editable:canLog() && ready});
   $('table-footer').textContent=`${filtered.length} outcome group${filtered.length===1?'':'s'} · ${allHistory?'All dates':selectedDay}`;
@@ -352,7 +353,7 @@ function showHelp() {
     <div class="help-rule"><strong>Mobile orders and lines</strong><p>One order can contain 1–12 lines. Two orders with three lines each count as two orders and six lines. Both rates divide by all logged calls, including washes. Mobile line save uses ending lines capped at starting lines, divided by starting lines. Accounts without recorded balances and wash pairs are excluded. A replacement sale leaves a 3-to-3 balance at 100%.</p></div>
     <div class="help-rule"><strong>Daily goals</strong><p>Reports use Eastern time. Each ring closes when its rate reaches your target. Remaining saves assume every next eligible account or call succeeds. Sales estimates assume one new order or line per next call.</p></div>
     ${watchingTeam() ? '<div class="help-rule"><strong>Team reports</strong><p>Select the team name to combine the current roster’s counts for each date. Rates use combined successes and opportunities. Each metric with the same target for every member shows progress toward that shared goal.</p></div>' : ''}
-    <div class="help-rule"><strong>Saved history</strong><p>Each submission updates your daily totals in Supabase. Accounts with the same outcome and service tags share a row. Mobile orders and lines have their own daily total. Refresh or sign in on another device to see confirmed saves. In your call log, choose Edit call to change one call’s services, accounts, mobile sales or report date, or remove the call. When several calls share a date, confirm which outcomes and sales belonged to yours. Use Edit day totals for a bulk correction.</p></div>
+    <div class="help-rule"><strong>Saved history</strong><p>Each submission updates your daily totals in Supabase. Accounts with the same outcome and service tags share a row. Mobile orders and lines have their own daily total. Refresh or sign in on another device to see confirmed saves. In your call log, choose Edit call to change one call’s services, accounts, mobile sales or report date, or remove the call. When calls share a date, select the original account outcomes if prompted. You can correct services without assigning the day’s mobile sales to a call. To change sales, move the call or remove it, confirm its original orders and lines. Use Edit day totals for a bulk correction.</p></div>
     <div class="dialog-actions"><button class="button primary" data-action="close-dialog">Done</button></div>`);
 }
 /** Show the numerator, denominator, and assumptions behind a circle. */
@@ -467,6 +468,7 @@ async function onClick(event) {
     case 'sign-out': await signOut(); break;
     case 'confirm-sign-out': await finishSignOut(); break;
     case 'toggle-password': setPasswordVisible($('password').type==='password'); break;
+    case 'edit-day': openHistoryEditor(selectedDay); break;
     case 'edit-call': editCall(button.dataset.day,Number(button.dataset.group)); break;
     case 'help': showHelp(); break;
     case 'close-dialog': if (!(busy && $('correction-form'))) $('detail-dialog').close(); break;

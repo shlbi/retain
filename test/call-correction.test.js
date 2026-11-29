@@ -94,3 +94,17 @@ test('an ambiguous original selection cannot leave a single call with an impossi
   const mistaken = tallyForCall({accounts:[first.accounts[1],second.accounts[1]]});
   assert.throws(()=>correctionChanges(correction(dayTotals,mistaken,null)),/remaining totals/);
 });
+
+test('service corrections keep every sale on a mixed day without attributing any orders to the edited call', () => {
+  const source = {...saved,day,calls:2,savedCalls:2,eligibleCalls:2,saleCalls:2,mobileOrders:3,mobileLines:15,
+    groups:[{...saved.groups[0],count:2}]};
+  const request = correction(source,saved,lost,{preserveSales:true});
+  const [{expected,replacement}] = correctionChanges(request);
+  assert.deepEqual(expected,source);
+  assert.deepEqual(replacement,{...source,savedCalls:1,groups:[...saved.groups,...lost.groups]});
+  for (const changes of [{revised:null},{destinationDay:otherDay},{preserveSales:'true'},
+    {original:{...saved,mobileOrders:1,mobileLines:1,saleCalls:1}},
+    {revised:{...lost,mobileOrders:1,mobileLines:1,saleCalls:1}}]) {
+    assert.throws(()=>correctionChanges({...request,...changes}));
+  }
+});

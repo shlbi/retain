@@ -10,7 +10,7 @@ import { gameConnection } from './game-connection.js';
 import { ApiError, createDatabase, invalidReset } from './database.js';
 
 const ACTION_FIELDS = { arcadeAccess:['supervisorId','kind','enabled'], arcadeLaunch:['supervisorId','kind','rules','game'], arcadeMove:['id','revision','choice'], signup:['username','password','requestedRole'],login:['username','password'],logout:[],tally:['day','delta','requestId'],goal:['key','value'],editDay:['expected','replacement'],
-  correctCall:['source','destinationDay','destination','original','revised','requestId'],
+  correctCall:['source','destinationDay','destination','original','revised','requestId','preserveSales'],
   adminCreateAccount:['username','password','role','supervisorId'],adminReviewSignup:['requestId','decision','role','supervisorId'],
   adminAssignAccount:['accountId','role','supervisorId','expectedRole','expectedSupervisorId'],
   adminSaveTeam:['supervisorId','name','expectedName'],adminAddTeamMembers:['supervisorId','members'],

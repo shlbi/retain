@@ -53,7 +53,7 @@ The HTTP entry point is `/api/workspace`. Named GET actions use the `action` que
 | POST | `requestPasswordChange`, `completePasswordChange` | Request admin review or redeem an approved single-use reset code. |
 | GET | `state` | `workspace_tally_state` returns the caller’s days, grouped history and assigned goals. |
 | POST | `tally` | `workspace_session_tally` authenticates and applies the day, grouped contribution and retry ID. |
-| POST | `correctCall`, `editDay` | Atomically correct a contribution or replace a day after checking the expected original values. |
+| POST | `correctCall`, `editDay` | Atomically correct a contribution or replace a day after checking the expected original values. A same-day service correction may set `preserveSales` to keep all three daily sales counters while replacing the call’s account outcomes. Moving or removing a call requires the original sales contribution. |
 | POST | `goal` | Compatibility endpoint. Personal goal changes are restricted. |
 | GET | `teamContext`, `teamReport` | Role and roster, or the supervisor's combined team report. |
 | POST | `agentState`, `teamGoals` | Read an assigned agent’s report or apply the configured metrics to the selected roster. |
